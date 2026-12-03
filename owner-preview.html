@@ -7,7 +7,7 @@
 <form id="login"><label for="owner-id">Owner ID</label><input id="owner-id" value="demo-owner" readonly autocomplete="off" required autocapitalize="none" spellcheck="false">
 <label for="password">Owner password</label><input id="password" type="password" value="preview-password-only" readonly autocomplete="off" minlength="16" required>
 <button id="unlock">Unlock gallery</button><button id="reconnect" type="button" hidden>Reconnect with GitHub</button></form>
-<section id="studio" hidden><form id="upload"><label for="theme">Gallery theme</label><select id="theme" required><option value="room-decor">Personalized Room Decor</option><option value="prince">👑 Royal Prince</option><option value="jungle">🌿 Jungle Safari</option><option value="pastel">🦋 Pastel Fairy</option><option value="pokemon">⚡ Pokémon Birthday</option><option value="shower">🌸 Baby Shower</option><option value="birthday">🎈 Blue &amp; Silver Birthday</option><option value="naming">🦚 Naming Ceremony</option><option value="chutti-kanamma" selected>Chutti Kanamma Birthday</option></select><label for="title">Photo or video caption</label><input id="title" required value="Chutti Kanamma Birthday Highlights" maxlength="100" placeholder="e.g. Birthday stage at the entrance"><label for="file">Photo or video</label><input id="file" type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm"><small>JPG, PNG, WebP, MP4 or WebM · Up to 25 MB per file</small><div id="preview"><img alt="Chutti Kanamma birthday decorations" src="media/chutti-kanamma-poster.webp"></div><button id="publish">Preview gallery item</button></form><button id="disconnect">Lock owner gallery</button></section><p id="status" role="status"></p></main><script>
+<section id="studio" hidden><form id="upload"><label for="theme">Gallery theme</label><select id="theme" required><option value="room-decor">Personalized Room Decor</option><option value="prince">👑 Royal Prince</option><option value="jungle">🌿 Jungle Safari</option><option value="pastel">🦋 Pastel Fairy</option><option value="pokemon">⚡ Pokémon Birthday</option><option value="shower">🌸 Baby Shower</option><option value="birthday">🎈 Blue &amp; Silver Birthday</option><option value="naming">🦚 Naming Ceremony</option><option value="chutti-kanamma" selected>Chutti Kanamma Birthday</option></select><label for="title">Photo or video caption</label><input id="title" required value="Chutti Kanamma Birthday Highlights" maxlength="100" placeholder="e.g. Birthday stage at the entrance"><label for="file">Photo or video</label><input id="file" type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm"><small>JPG, PNG, WebP, MP4 or WebM · Up to 25 MB per file</small><div id="preview"><img alt="Chutti Kanamma birthday decorations" src="media/chutti-kanamma-poster.webp"></div><button id="publish">Add to demo gallery</button></form><section><h2>Manage demo gallery</h2><div id="demo-items"></div></section><button id="disconnect">Lock owner gallery</button></section><p id="status" role="status"></p></main><script>
 const el=id=>document.getElementById(id);
 el('login').onsubmit=e=>{e.preventDefault();el('login').hidden=true;el('studio').hidden=false;el('theme').focus()};
 el('disconnect').onclick=()=>{el('studio').hidden=true;el('login').hidden=false;el('status').textContent='';el('unlock').focus()};
@@ -16,5 +16,33 @@ el('file').onchange=()=>{const f=el('file').files[0];if(!f)return;
 if(!['image/jpeg','image/png','image/webp','video/mp4','video/webm'].includes(f.type)||f.size>25000000){el('file').value='';el('status').textContent='Choose a supported photo or video up to 25 MB.';return}
 if(url)URL.revokeObjectURL(url);url=URL.createObjectURL(f);
 const m=document.createElement(f.type.startsWith('video/')?'video':'img');m.controls=true;m.playsInline=true;m.alt='Selected photo';m.src=url;el('preview').replaceChildren(m);el('status').textContent=''};
-el('upload').onsubmit=e=>{e.preventDefault();el('status').textContent=el('theme').selectedOptions[0].text+' · '+el('title').value+' (preview only)';el('status').scrollIntoView({block:'nearest'})};
+function addDemo(title, theme, file) {
+  const card = document.createElement('figure');
+  const src = file ? URL.createObjectURL(file) : 'media/chutti-kanamma-poster.webp';
+  const media = document.createElement(file?.type.startsWith('video/') ? 'video' : 'img');
+  media.src = src;
+  media.alt = title;
+  media.controls = true;
+  media.playsInline = true;
+  const caption = document.createElement('figcaption');
+  caption.textContent = theme + ' · ' + title;
+  const remove = document.createElement('button');
+  remove.type = 'button';
+  remove.textContent = 'Delete from demo gallery';
+  remove.onclick = () => {
+    if (!confirm('Delete “' + title + '” from the demo gallery?')) return;
+    card.remove();
+    if (file) URL.revokeObjectURL(src);
+    el('status').textContent = 'Removed from demo gallery.';
+  };
+  card.append(media,caption,remove);
+  el('demo-items').prepend(card);
+}
+addDemo('Birthday decorations','Chutti Kanamma Birthday');
+el('upload').onsubmit = event => {
+  event.preventDefault();
+  addDemo(el('title').value,el('theme').selectedOptions[0].text,el('file').files[0]);
+  el('status').textContent = 'Added to demo gallery.';
+  el('demo-items').scrollIntoView({block:'nearest'});
+};
 </script></body></html>

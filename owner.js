@@ -66,6 +66,7 @@
       $('studio').hidden = false;
       $('theme').focus();
       status('Connected as ' + account.login + '.');
+      await refreshGallery();
     } catch (error) { token = ''; status(error.message); }
     finally { button.disabled = false; }
   };
@@ -79,6 +80,8 @@
     token = '';
     clearPreview();
     $('upload').reset();
+    $('existing-preview').replaceChildren();
+    $('published').replaceChildren();
     $('studio').hidden = true;
     $('login').hidden = false;
     $('password').focus();
@@ -118,34 +121,93 @@
     reader.onerror = () => reject(new Error('Could not read the selected file.'));
     reader.readAsDataURL(file);
   });
+  async function gallerySnapshot() {
+    const head = await api(repo + '/commits/main');
+    const manifest = await api(repo + '/contents/gallery-media.json?ref=' + head.sha);
+    const entries = JSON.parse(new TextDecoder().decode(bytes(manifest.content)));
+    return {head,entries};
+  }
+  async function saveGallery(head, entries, mediaChanges, message) {
+    const tree = await api(repo + '/git/trees','POST',{base_tree:head.commit.tree.sha,tree:[
+      ...mediaChanges,{path:'gallery-media.json',mode:'100644',type:'blob',content:JSON.stringify(entries,null,2)+'\n'}
+    ]});
+    const commit = await api(repo + '/git/commits','POST',{message,tree:tree.sha,parents:[head.sha]});
+    await api(repo + '/git/refs/heads/main','PATCH',{sha:commit.sha,force:false});
+  }
+  let published = [];
+  function renderList(entries) {
+    published = entries;
+    const select = $('published');
+    const current = select.value;
+    select.replaceChildren(new Option(entries.length ? 'Select a gallery item' : 'Gallery is empty',''));
+    for (const entry of entries) {
+      const theme = [...$('theme').options].find(option => option.value === entry.category);
+      const kind = entry.type === 'video' ? 'Video' : 'Photo';
+      select.add(new Option((theme?.text || entry.category) + ' · ' + kind + ' · ' + entry.title, entry.file));
+    }
+    if (entries.some(item => item.file === current)) select.value = current;
+    select.onchange();
+  }
+  $('published').onchange = () => {
+    const item = published.find(entry => entry.file === $('published').value);
+    $('existing-preview').replaceChildren();
+    if (!item) return;
+    const media = document.createElement(item.type === 'video' ? 'video' : 'img');
+    media.alt = item.title;
+    media.controls = true;
+    media.playsInline = true;
+    media.preload = 'metadata';
+    media.src = 'media/' + encodeURIComponent(item.file);
+    $('existing-preview').append(media);
+  };
+  async function refreshGallery() {
+    try { const {entries} = await gallerySnapshot(); if (token) renderList(entries); }
+    catch (error) { status('Gallery list could not load. ' + error.message); }
+  }
+  $('refresh').onclick = refreshGallery;
+  function busy(value) {
+    for (const control of [...$('upload').elements,...$('manage').elements,$('disconnect')]) control.disabled = value;
+  }
+  $('manage').onsubmit = async event => {
+    event.preventDefault();
+    const selected = published.find(item => item.file === $('published').value);
+    if (!selected || !window.confirm('Delete “' + selected.title + '” from the public gallery?')) return;
+    busy(true);
+    try {
+      const {head,entries} = await gallerySnapshot();
+      const remaining = entries.filter(item => item.file !== selected.file);
+      if (remaining.length !== entries.length) {
+        // Gallery-owned uploads have UUID filenames. Original site assets can be shared by other sections.
+        const mediaChanges = /^[a-f0-9-]{36}\.(jpg|png|webp|mp4|webm)$/.test(selected.file)
+          ? [{path:'media/' + selected.file,mode:'100644',type:'blob',sha:null}] : [];
+        await saveGallery(head,remaining,mediaChanges,'Remove gallery item: ' + selected.title);
+      }
+      renderList(remaining);
+      status('Removed from gallery. The public gallery updates after deployment.');
+    } catch (error) { status('Deletion could not be confirmed. Refresh the gallery list and retry. ' + error.message); }
+    finally { busy(false); }
+  };
   $('upload').onsubmit = async event => {
     event.preventDefault();
     const file = $('file').files[0], title = $('title').value.trim();
     if (!file || !title) { status('Choose a file and enter a caption.'); return; }
     const name = uploadId + '.' + types[file.type];
     const item = {file:name,title,category:$('theme').value,type:file.type.startsWith('video/') ? 'video' : 'photo'};
-    const controls = [...$('upload').elements,$('disconnect')];
-    controls.forEach(control => control.disabled = true);
+    busy(true);
     status('Uploading… Keep this page open.');
     try {
-      const head = await api(repo + '/commits/main');
-      const manifest = await api(repo + '/contents/gallery-media.json?ref=' + head.sha);
-      const bytes = Uint8Array.from(atob(manifest.content), char => char.charCodeAt(0));
-      const entries = JSON.parse(new TextDecoder().decode(bytes));
+      const {head,entries} = await gallerySnapshot();
       if (!entries.some(entry => entry.file === name)) {
         const blob = await api(repo + '/git/blobs','POST',{encoding:'base64',content:await base64(file)});
-        const tree = await api(repo + '/git/trees','POST',{base_tree:head.commit.tree.sha,tree:[
-          {path:'media/' + name,mode:'100644',type:'blob',sha:blob.sha},
-          {path:'gallery-media.json',mode:'100644',type:'blob',content:JSON.stringify([item,...entries],null,2)+'\n'}
-        ]});
-        const commit = await api(repo + '/git/commits','POST',{message:'Add gallery media: ' + title,tree:tree.sha,parents:[head.sha]});
-        await api(repo + '/git/refs/heads/main','PATCH',{sha:commit.sha,force:false});
+        entries.unshift(item);
+        await saveGallery(head,entries,[{path:'media/' + name,mode:'100644',type:'blob',sha:blob.sha}],'Add gallery media: ' + title);
       }
+      renderList(entries);
       clearPreview();
       $('file').value = '';
       $('title').value = '';
       status('Saved. Your media will appear under ' + $('theme').selectedOptions[0].text + ' after the website deploys.');
     } catch (error) { status('Publish could not be confirmed. ' + error.message + ' You can retry with the same file.'); }
-    finally { controls.forEach(control => control.disabled = false); }
+    finally { busy(false); }
   };
 })();
