@@ -14,17 +14,54 @@
     if (!response.ok) throw new Error(result.message || 'GitHub could not complete the request.');
     return result;
   }
+  const vaultName = 'eik-owner-connection-v1';
+  const bytes = value => Uint8Array.from(atob(value), ch => ch.charCodeAt(0));
+  const encode = value => btoa(String.fromCharCode(...new Uint8Array(value)));
+  async function vaultKey(password, salt) {
+    const material = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
+    return crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',iterations:600000,salt},material,
+      {name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+  }
+  function activationMode(enable) {
+    $('activation').hidden = !enable;
+    $('token').required = enable;
+    $('reconnect').hidden = enable;
+    $('unlock').textContent = enable ? 'Activate this browser' : 'Unlock gallery';
+  }
+  activationMode(!localStorage.getItem(vaultName));
+  $('reconnect').onclick = () => activationMode(true);
   $('login').onsubmit = async event => {
     event.preventDefault();
     const button = $('login').querySelector('button');
     button.disabled = true;
-    token = $('token').value.trim();
+    const activate = !$('activation').hidden;
+    const password = $('password').value;
     try {
+      if ($('owner-id').value.trim().toLowerCase() !== 'sathishkumar25m') throw new Error('Check your owner ID.');
+      if (activate) {
+        token = $('token').value.trim();
+      } else {
+        const saved = JSON.parse(localStorage.getItem(vaultName));
+        const key = await vaultKey(password, bytes(saved.salt));
+        try {
+          const plaintext = await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes(saved.iv)},key,bytes(saved.data));
+          token = new TextDecoder().decode(plaintext);
+        } catch { throw new Error('Check your owner password.'); }
+      }
       const account = await api('/user');
       if (account.id !== 315311555) throw new Error('Connect the GitHub account that owns this website.');
       const project = await api(repo);
       if (!project.permissions?.push) throw new Error('This account needs write access to the website repository.');
+      if (activate) {
+        const salt = crypto.getRandomValues(new Uint8Array(16));
+        const iv = crypto.getRandomValues(new Uint8Array(12));
+        const key = await vaultKey(password,salt);
+        const encrypted = await crypto.subtle.encrypt({name:'AES-GCM',iv},key,new TextEncoder().encode(token));
+        localStorage.setItem(vaultName, JSON.stringify({salt:encode(salt),iv:encode(iv),data:encode(encrypted)}));
+      }
+      $('password').value = '';
       $('token').value = '';
+      activationMode(false);
       $('login').hidden = true;
       $('studio').hidden = false;
       $('theme').focus();
@@ -43,9 +80,10 @@
     $('upload').reset();
     $('studio').hidden = true;
     $('login').hidden = false;
-    $('token').focus();
+    $('password').focus();
     status('Disconnected.');
   };
+  window.addEventListener('pagehide', () => { if (token) $('disconnect').onclick(); });
   $('file').onchange = () => {
     clearPreview();
     const file = $('file').files[0];
