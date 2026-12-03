@@ -70,6 +70,7 @@
     finally { button.disabled = false; }
   };
   function clearPreview() {
+    $('gallery-draft').hidden = true;
     $('preview').replaceChildren();
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     previewUrl = '';
@@ -84,6 +85,12 @@
     status('Disconnected.');
   };
   window.addEventListener('pagehide', () => { if (token) $('disconnect').onclick(); });
+  function updateCaption() {
+    $('draft-theme').textContent = $('theme').selectedOptions[0].text;
+    $('draft-caption').textContent = $('title').value.trim();
+  }
+  $('title').oninput = updateCaption;
+  $('theme').onchange = updateCaption;
   $('file').onchange = () => {
     clearPreview();
     const file = $('file').files[0];
@@ -97,9 +104,12 @@
     previewUrl = URL.createObjectURL(file);
     const element = document.createElement(file.type.startsWith('video/') ? 'video' : 'img');
     element.controls = true;
+    element.playsInline = true;
     element.alt = 'Selected photo preview';
     element.src = previewUrl;
     $('preview').append(element);
+    updateCaption();
+    $('gallery-draft').hidden = false;
     status('');
   };
   const base64 = file => new Promise((resolve,reject) => {
