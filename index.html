@@ -891,7 +891,7 @@ function createGalleryVideo(item) {
   player.playsInline = true;
   player.preload = item.poster ? 'none' : 'metadata';
   if (item.poster) player.poster = 'media/' + item.poster;
-  player.src = 'media/' + item.file;
+  player.src = item.uploadUrl ?? ('media/' + item.file);
   player.setAttribute('aria-label', item.title);
   const caption = document.createElement('figcaption');
   caption.textContent = item.title;
@@ -900,7 +900,7 @@ function createGalleryVideo(item) {
 }
 
 function createGalleryPhoto(p, delay) {
-  const b=document.createElement('button');b.type='button';b.className='photo';b.style.setProperty('--photo-delay', delay + 'ms');b.setAttribute('aria-label','View '+p.title);const im=document.createElement('img');if(p.category==="room-decor") im.classList.add("room-decor-poster");im.src=eikPreviewPhotos[p.file] ?? 'media/' + p.file;im.alt=p.title+' by Ellai Illa Kanavugal';im.loading='lazy';im.decoding='async';const cap=document.createElement('span');cap.className='cap';cap.textContent=p.title;b.append(im,cap);b.addEventListener('click',()=>{lastGalleryTrigger=b;document.getElementById('large').src=im.src;document.getElementById('large').alt=im.alt;document.getElementById('lightbox').classList.add('open');document.body.style.overflow='hidden';document.getElementById('lightbox').setAttribute('aria-hidden','false');document.getElementById('close').focus()});
+  const b=document.createElement('button');b.type='button';b.className='photo';b.style.setProperty('--photo-delay', delay + 'ms');b.setAttribute('aria-label','View '+p.title);const im=document.createElement('img');if(p.category==="room-decor") im.classList.add("room-decor-poster");im.src=p.uploadUrl ?? eikPreviewPhotos[p.file] ?? 'media/' + p.file;im.alt=p.title+' by Ellai Illa Kanavugal';im.loading='lazy';im.decoding='async';const cap=document.createElement('span');cap.className='cap';cap.textContent=p.title;b.append(im,cap);b.addEventListener('click',()=>{lastGalleryTrigger=b;document.getElementById('large').src=im.src;document.getElementById('large').alt=im.alt;document.getElementById('lightbox').classList.add('open');document.body.style.overflow='hidden';document.getElementById('lightbox').setAttribute('aria-hidden','false');document.getElementById('close').focus()});
   return b;
 }
 
@@ -950,15 +950,29 @@ document.getElementById('room-theme-gallery').addEventListener('click', () => {
 galleryMore.addEventListener('click', () => drawGallery({ moveFocus: true }));
 galleryLess.addEventListener('click', () => drawGallery({ reset: true, moveFocus: true }));
 drawGallery();
-fetch('gallery-media.json', {cache:'no-cache'}).then(response => {
-  if (!response.ok) throw new Error('Gallery update unavailable');
-  return response.json();
-}).then(items => {
-  for (const category of Object.keys(galleryHeadings)) {
-    photos.push(...items.filter(item => item.category === category));
+const uploadHost='https://eik-gallery-upload.sathishkumar25m.workers.dev/';
+let originalItems=[], uploadedItems=[];
+function refreshMedia(){
+  photos.length=0;
+  for(const category of Object.keys(galleryHeadings)){
+    photos.push(...uploadedItems.filter(i=>i.category===category),...originalItems.filter(i=>i.category===category));
   }
   drawGallery({reset:true});
-}).catch(() => { gallery.textContent = 'The gallery could not load. Refresh to try again.'; });
+}
+async function readItems(url){
+  const r=await fetch(url,{cache:'no-cache'});
+  if(!r.ok) throw Error('Gallery unavailable');
+  const items=await r.json();
+  if(!Array.isArray(items)) throw Error('Invalid gallery');
+  return items;
+}
+readItems('gallery-media.json').then(items=>{originalItems=items;refreshMedia()})
+.catch(()=>{if(!photos.length) gallery.textContent='The gallery could not load. Refresh to try again.'});
+readItems(uploadHost+'gallery').then(items=>{
+  uploadedItems=items.filter(i=>i && /^[a-f0-9-]{36}\.(jpg|png|webp|mp4|webm)$/.test(i.file) && ['photo','video'].includes(i.type))
+    .sort((a,b)=>b.created-a.created).map(i=>({...i,uploadUrl:uploadHost+i.file}));
+  if(uploadedItems.length) refreshMedia();
+}).catch(()=>{});
 function closeLightbox(){const lb=document.getElementById('lightbox');if(!lb.classList.contains('open'))return;lb.classList.remove('open');lb.setAttribute('aria-hidden','true');document.body.style.overflow='';if(document.activeElement&&document.activeElement.id==='close'&&lastGalleryTrigger)lastGalleryTrigger.focus()}document.getElementById('close').onclick=closeLightbox;document.getElementById('lightbox').addEventListener('click',e=>{if(e.target.id==='lightbox')closeLightbox()});document.addEventListener('keydown',e=>{if(e.key==='Escape')closeLightbox()});document.getElementById('menu').onclick=()=>{const n=document.getElementById('navlinks');const open=n.classList.toggle('open');document.getElementById('menu').setAttribute('aria-expanded',String(open))};document.querySelectorAll('#navlinks a').forEach(a=>a.addEventListener('click',()=>{document.getElementById('navlinks').classList.remove('open');document.getElementById('menu').setAttribute('aria-expanded','false')}));document.getElementById('year').textContent=new Date().getFullYear();document.getElementById('enquiry').addEventListener('submit',e=>{
  e.preventDefault();const form=e.currentTarget;if(!form.reportValidity())return;
  const d=new FormData(form);
